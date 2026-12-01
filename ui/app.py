@@ -1,7 +1,8 @@
 
 import streamlit as st
-import requests
-import os
+import pandas as pd
+import joblib
+from pathlib import Path
 
 st.set_page_config(
     page_title="Customer Churn Prediction",
@@ -9,7 +10,14 @@ st.set_page_config(
     layout="wide"
 )
 
-API_URL = os.getenv("API_URL", "http://localhost:8000")
+# Memuat model
+MODEL_PATH = Path(__file__).resolve().parent.parent / "api" / "model.joblib"
+
+@st.cache_resource
+def load_model():
+    return joblib.load(MODEL_PATH)
+
+model = load_model()
 
 st.title("📊 Customer Churn Prediction")
 st.write("Aplikasi prediksi kemungkinan pelanggan berhenti berlangganan.")
@@ -50,7 +58,7 @@ with col2:
     total = st.number_input("Total Charges", min_value=0.0, value=840.0)
 
 if st.button("Prediksi Churn", type="primary"):
-    data = {
+    data = pd.DataFrame([{
         "gender": gender,
         "SeniorCitizen": senior,
         "Partner": partner,
@@ -70,31 +78,18 @@ if st.button("Prediksi Churn", type="primary"):
         "PaymentMethod": payment,
         "MonthlyCharges": monthly,
         "TotalCharges": total
-    }
+    }])
 
-    try:
-        response = requests.post(
-            f"{API_URL}/predict",
-            json=data,
-            timeout=30
-        )
+    prediction = model.predict(data)[0]
+    classes = list(model.classes_)
+    yes_index = classes.index("Yes")
+    probability = model.predict_proba(data)[0][yes_index]
 
-        if response.status_code == 200:
-            result = response.json()
+    st.subheader("Hasil Prediksi")
 
-            st.subheader("Hasil Prediksi")
+    if prediction == "Yes":
+        st.error("Pelanggan berpotensi churn")
+    else:
+        st.success("Pelanggan tidak berpotensi churn")
 
-            if result["prediction"] == "Yes":
-                st.error("Pelanggan berpotensi churn")
-            else:
-                st.success("Pelanggan tidak berpotensi churn")
-
-            st.metric(
-                "Probabilitas Churn",
-                f"{result['churn_probability'] * 100:.2f}%"
-            )
-        else:
-            st.error(f"API Error: {response.text}")
-
-    except requests.exceptions.RequestException as e:
-        st.error(f"Tidak dapat terhubung ke API: {e}")
+    st.metric("Probabilitas Churn", f"{probability * 100:.2f}%")
